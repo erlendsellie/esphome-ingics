@@ -10,10 +10,9 @@ esphome:
 esp32:
   board: esp32dev
   framework:
-    type: arduino
+    type: esp-idf
 
 logger:
-  level: DEBUG
 
 api:
 
@@ -30,25 +29,34 @@ wifi:
 
 captive_portal:
 
+# Optional: Enable BLE proxy for Home Assistant
+bluetooth_proxy:
+
 # BLE Scanner
 esp32_ble_tracker:
-  scan_parameters:
-    active: true
   on_ble_advertise:
     - then:
         lambda: |-
           std::string mac = x.address_str();
 
-          // Built-in temperature sensor (iBS03T, iBS05T, etc)
+          // Sensor without probe (iBS03T) - only internal temp
           if (mac == "84:72:93:A1:55:4C") {
-            if (auto temp = parse_ingics_temp(x)) id(outside_temp).publish_state(*temp);
+            if (auto temp = parse_ingics_temp(x, "outside")) {
+              id(outside_temp).publish_state(*temp);
+            }
           }
-          // External probe sensor (iBS03TP)
+          // Sensor with probe (iBS03TP) - internal + probe temp
           else if (mac == "A0:6C:65:E2:1A:25") {
-            if (auto temp = parse_ingics_temp(x)) id(freezer_temp).publish_state(*temp);
+            if (auto temp = parse_ingics_temp_full(x, "freezer")) {
+              id(freezer_internal).publish_state(temp->internal);
+              if (temp->has_probe) {
+                id(freezer_probe).publish_state(temp->probe);
+              }
+            }
           }
 
 sensor:
+  # Simple sensor (internal temp only)
   - platform: template
     id: outside_temp
     name: "Outside Temperature"
@@ -57,9 +65,19 @@ sensor:
     state_class: measurement
     accuracy_decimals: 1
 
+  # Sensor with probe - internal temp
   - platform: template
-    id: freezer_temp
-    name: "Freezer Temperature"
+    id: freezer_internal
+    name: "Freezer Internal Temp"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+
+  # Sensor with probe - probe temp
+  - platform: template
+    id: freezer_probe
+    name: "Freezer Probe Temp"
     unit_of_measurement: "°C"
     device_class: temperature
     state_class: measurement
