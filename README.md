@@ -4,12 +4,15 @@ Parse temperature data from [Ingics](https://www.ingics.com/) iBS series BLE sen
 
 ## Supported Sensors
 
-| Sensor Type | Description | Internal Temp | Probe Temp |
-|-------------|-------------|---------------|------------|
-| iBS03T | Built-in temperature sensor | Bytes 5-6 | N/A |
-| iBS03TP | Internal + external probe | Bytes 5-6 | Bytes 7-8 |
+| Sensor Type | Description |
+|-------------|-------------|
+| iBS03T | Built-in temperature sensor |
+| iBS03TP | Internal + external probe |
 
-All temperatures are little-endian signed int16, divided by 100 for °C.
+**Byte mapping (all sensors):**
+- **Bytes 5-6**: Internal temperature (little-endian signed int16, /100 for °C)
+- **Bytes 7-8**: Probe temperature (little-endian signed int16, /100 for °C)
+  - Returns `0x7FFF` (327.67°C) when no probe is connected
 
 ## Installation
 
