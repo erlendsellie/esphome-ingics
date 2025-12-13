@@ -138,9 +138,7 @@ sensor:
 
 ## Finding Your Sensor's MAC Address
 
-1. **ESPHome logs**: Enable BLE tracker and look for devices advertising with Ingics manufacturer data
-2. **nRF Connect app**: Scan for BLE devices and look for "iBS" prefixed names
-3. **Ingics Beacon Utility app**: Available on iOS/Android
+The MAC address is printed on the sensor label. Format it with colons and uppercase, e.g., `84:72:93:A1:55:4C`.
 
 ## Manufacturer Data Format
 
