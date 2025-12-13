@@ -39,15 +39,15 @@ esp32_ble_tracker:
         lambda: |-
           std::string mac = x.address_str();
 
-          // Sensor without probe (iBS03T) - only internal temp
+          // iBS01T/iBS01G sensor - temperature at bytes 11-12
           if (mac == "84:72:93:A1:55:4C") {
-            if (auto temp = parse_ingics_temp(x, "outside")) {
+            if (auto temp = parse_ingics_ibs01_temp(x, "outside")) {
               id(outside_temp).publish_state(*temp);
             }
           }
-          // Sensor with probe (iBS03TP) - internal + probe temp
+          // iBS03T/iBS03TP sensor - internal + probe temp at bytes 5-8
           else if (mac == "A0:6C:65:E2:1A:25") {
-            if (auto temp = parse_ingics_temp_full(x, "freezer")) {
+            if (auto temp = parse_ingics_ibs03tp(x, "freezer")) {
               id(freezer_internal).publish_state(temp->internal);
               if (temp->has_probe) {
                 id(freezer_probe).publish_state(temp->probe);
@@ -56,7 +56,7 @@ esp32_ble_tracker:
           }
 
 sensor:
-  # Simple sensor (internal temp only)
+  # iBS01T/iBS01G sensor (internal temp only)
   - platform: template
     id: outside_temp
     name: "Outside Temperature"
@@ -65,7 +65,7 @@ sensor:
     state_class: measurement
     accuracy_decimals: 1
 
-  # Sensor with probe - internal temp
+  # iBS03T/iBS03TP sensor - internal temp
   - platform: template
     id: freezer_internal
     name: "Freezer Internal Temp"
@@ -74,7 +74,7 @@ sensor:
     state_class: measurement
     accuracy_decimals: 1
 
-  # Sensor with probe - probe temp
+  # iBS03T/iBS03TP sensor - probe temp
   - platform: template
     id: freezer_probe
     name: "Freezer Probe Temp"

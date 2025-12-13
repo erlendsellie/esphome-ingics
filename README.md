@@ -4,15 +4,21 @@ Parse temperature data from [Ingics](https://www.ingics.com/) iBS series BLE sen
 
 ## Supported Sensors
 
-| Sensor Type | Description |
-|-------------|-------------|
-| iBS03T | Built-in temperature sensor |
-| iBS03TP | Internal + external probe |
+| Sensor Type | Description | Parser Function |
+|-------------|-------------|-----------------|
+| iBS01T | Built-in temperature sensor | `parse_ingics_ibs01_temp()` |
+| iBS01G | Built-in temperature sensor | `parse_ingics_ibs01_temp()` |
+| iBS03T | Built-in temperature sensor | `parse_ingics_ibs03tp()` |
+| iBS03TP | Internal + external probe | `parse_ingics_ibs03tp()` |
 
-**Byte mapping (all sensors):**
-- **Bytes 5-6**: Internal temperature (little-endian signed int16, /100 for °C)
-- **Bytes 7-8**: Probe temperature (little-endian signed int16, /100 for °C)
-  - Returns `0x7FFF` (327.67°C) when no probe is connected
+**Byte mapping:**
+
+| Sensor | Temperature Location | Format |
+|--------|---------------------|--------|
+| iBS01T/iBS01G | Bytes 11-12 | Little-endian signed int16, /100 for °C |
+| iBS03T/iBS03TP | Bytes 5-6 (internal), 7-8 (probe) | Little-endian signed int16, /100 for °C |
+
+- Probe value `0x7FFF` (327.67°C) indicates no probe connected
 
 ## Installation
 
@@ -24,45 +30,44 @@ Create `ingics_parser.h` in your ESPHome config folder (or copy from this repo):
 #pragma once
 #include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
 
-// Ingics iBS03T/iBS03TP sensor temperature data
-struct IngicsTemp {
+// iBS03T/iBS03TP sensor data structure
+struct IngicsIBS03TP {
   float internal;     // Internal sensor (bytes 5-6)
   float probe;        // Probe sensor (bytes 7-8)
   bool has_probe;     // True if probe value is valid (not 0x7FFF)
 };
 
-// Full parser returning both internal and probe temps
-inline optional<IngicsTemp> parse_ingics_temp_full(const esphome::esp32_ble_tracker::ESPBTDevice &dev, const char* sensor_name = "unknown") {
+// Parse iBS03T/iBS03TP (temp at bytes 5-6, probe at 7-8)
+inline optional<IngicsIBS03TP> parse_ingics_ibs03tp(const esphome::esp32_ble_tracker::ESPBTDevice &dev, const char* sensor_name = "unknown") {
   auto md = dev.get_manufacturer_datas();
   if (md.empty()) return {};
   auto &data = md[0].data;
   if (data.size() < 9) return {};
 
-  IngicsTemp result;
-  
-  // Internal temp (bytes 5-6, little-endian signed)
+  IngicsIBS03TP result;
   int16_t internal_raw = (int16_t)((data[6] << 8) | data[5]);
   result.internal = internal_raw / 100.0f;
-  
-  // Probe temp (bytes 7-8, little-endian signed)
   int16_t probe_raw = (int16_t)((data[8] << 8) | data[7]);
   result.probe = probe_raw / 100.0f;
-  result.has_probe = (probe_raw != 0x7FFF);  // 0x7FFF = no probe
-  
+  result.has_probe = (probe_raw != 0x7FFF);
   return result;
 }
 
-// Simple wrapper returning just internal temp
-inline optional<float> parse_ingics_temp(const esphome::esp32_ble_tracker::ESPBTDevice &dev, const char* sensor_name = "unknown") {
-  auto result = parse_ingics_temp_full(dev, sensor_name);
-  if (!result) return {};
-  return result->internal;
+// Parse iBS01T/iBS01G (temp at bytes 11-12)
+inline optional<float> parse_ingics_ibs01_temp(const esphome::esp32_ble_tracker::ESPBTDevice &dev, const char* sensor_name = "unknown") {
+  auto md = dev.get_manufacturer_datas();
+  if (md.empty()) return {};
+  auto &data = md[0].data;
+  if (data.size() < 13) return {};
+
+  int16_t temp_raw = (int16_t)((data[12] << 8) | data[11]);
+  return temp_raw / 100.0f;
 }
 ```
 
 ### 2. Configure your ESP32 device
 
-**Simple usage (internal temp only):**
+**iBS01T/iBS01G usage:**
 
 ```yaml
 esphome:
@@ -81,7 +86,7 @@ esp32_ble_tracker:
         lambda: |-
           std::string mac = x.address_str();
           if (mac == "84:72:93:A1:55:4C") {
-            if (auto temp = parse_ingics_temp(x, "outside")) {
+            if (auto temp = parse_ingics_ibs01_temp(x, "outside")) {
               id(outside_temp).publish_state(*temp);
             }
           }
@@ -96,7 +101,7 @@ sensor:
     accuracy_decimals: 1
 ```
 
-**With probe support (iBS03TP):**
+**iBS03T/iBS03TP usage (with probe support):**
 
 ```yaml
 esp32_ble_tracker:
@@ -105,7 +110,7 @@ esp32_ble_tracker:
         lambda: |-
           std::string mac = x.address_str();
           if (mac == "A0:6C:65:E2:1A:25") {
-            if (auto temp = parse_ingics_temp_full(x, "freezer")) {
+            if (auto temp = parse_ingics_ibs03tp(x, "freezer")) {
               id(freezer_internal).publish_state(temp->internal);
               if (temp->has_probe) {
                 id(freezer_probe).publish_state(temp->probe);
@@ -139,23 +144,30 @@ sensor:
 
 ## Manufacturer Data Format
 
-Ingics sensors broadcast their data in BLE manufacturer data advertisements:
+Ingics sensors broadcast their data in BLE manufacturer data advertisements.
 
+**iBS03T/iBS03TP format:**
 ```
 Byte:  0    1    2    3    4    5    6    7    8    ...
-Data: XX   XX   XX   XX   XX   TT   TT   PP   PP   ...
+Data: 83   BC   xx   xx   xx   IL   IH   PL   PH   ...
                               ^^^^^^^^  ^^^^^^^^
                               Internal  Probe
                               (5-6)     (7-8)
 ```
 
-- **Bytes 5-6**: Internal temperature (little-endian signed int16, /100 for °C)
-- **Bytes 7-8**: Probe temperature (little-endian signed int16, /100 for °C)
-  - Value `0x7FFF` (32767) indicates no probe connected
+**iBS01T/iBS01G format:**
+```
+Byte:  0    1    2    3    4    5    6    7    8    9   10   11   12   ...
+Data: 83   BC   xx   xx   xx   xx   xx   xx   xx   xx   xx   TL   TH   ...
+                                                            ^^^^^^^^
+                                                            Temp (11-12)
+```
 
-**Example**: If bytes 5-6 are `0x14 0x09`:
+**Decoding example**: If bytes are `0x14 0x09` (little-endian):
 - Raw value: `(0x09 << 8) | 0x14` = `0x0914` = `2324`
 - Temperature: `2324 / 100` = `23.24°C`
+
+- Probe value `0x7FFF` (32767) indicates no probe connected
 
 ## Compatibility
 
@@ -166,7 +178,8 @@ Data: XX   XX   XX   XX   XX   TT   TT   PP   PP   ...
 ## Troubleshooting
 
 ### Sensor shows incorrect temperature
-- Verify you're reading the correct bytes (5-6 for internal, 7-8 for probe)
+- **iBS01T/iBS01G**: Use `parse_ingics_ibs01_temp()` - temp at bytes 11-12
+- **iBS03T/iBS03TP**: Use `parse_ingics_ibs03tp()` - temp at bytes 5-6, probe at 7-8
 - Check that the MAC address matches your sensor exactly (uppercase with colons)
 
 ### No data received
